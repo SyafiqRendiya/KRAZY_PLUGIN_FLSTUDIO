@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include <cmath>
 
 std::optional<juce::WebBrowserComponent::Resource> KraziAudioProcessorEditor::getResource (const juce::String& url)
 {
@@ -17,17 +18,35 @@ std::optional<juce::WebBrowserComponent::Resource> KraziAudioProcessorEditor::ge
 KraziAudioProcessorEditor::KraziAudioProcessorEditor (KraziAudioProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
+    const auto webViewDataDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                    .getChildFile ("KRAZI_WebView2");
+    webViewDataDir.createDirectory();
+
+    auto winWebViewOpts = juce::WebBrowserComponent::Options::WinWebView2{}
+        .withBackgroundColour (juce::Colour (0xFF1A1613))
+        .withUserDataFolder (webViewDataDir);
+
     auto options = juce::WebBrowserComponent::Options{}
         .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
+        .withWinWebView2Options (winWebViewOpts)
         .withResourceProvider ([] (const juce::String& url) { return getResource (url); })
         .withUserScript ("window.__KRAZI_NATIVE__ = true;")
         .withEventListener ("setParam", [this] (const juce::var& data)
         {
             if (auto* obj = data.getDynamicObject())
             {
+                if (! obj->hasProperty ("id") || ! obj->hasProperty ("value"))
+                    return;
+
                 const auto id = obj->getProperty ("id").toString();
-                const float val = static_cast<float> (obj->getProperty ("value"));
-                audioProcessor.setParamNormalized (id, val);
+                if (id.isEmpty())
+                    return;
+
+                const double rawVal = static_cast<double> (obj->getProperty ("value"));
+                if (! std::isfinite (rawVal))
+                    return;
+
+                audioProcessor.setParamNormalized (id, static_cast<float> (rawVal));
             }
         });
 

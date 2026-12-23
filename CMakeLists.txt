@@ -4,6 +4,9 @@ project(KRAZI VERSION 1.0.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Static MSVC runtime (/MT) so KRAZI.vst3 doesn't fail on missing VCRUNTIME DLLs
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 include(FetchContent)
 FetchContent_Declare(
     JUCE
@@ -26,6 +29,8 @@ juce_add_plugin(KRAZI
     FORMATS VST3 Standalone
     PRODUCT_NAME "KRAZI"
     NEEDS_WEB_BROWSER TRUE
+    NEEDS_WEBVIEW2 TRUE
+    VST3_CATEGORIES Fx
 )
 
 juce_add_binary_data(KraziUI
@@ -47,6 +52,7 @@ target_compile_definitions(KRAZI
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_USE_WIN_WEBVIEW2=1
+        JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
 )
 
 target_link_libraries(KRAZI

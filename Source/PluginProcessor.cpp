@@ -8,7 +8,7 @@ KraziAudioProcessor::KraziAudioProcessor()
     : AudioProcessor (BusesProperties()
                         .withInput  ("Input",     juce::AudioChannelSet::stereo(), true)
                         .withOutput ("Output",    juce::AudioChannelSet::stereo(), true)
-                        .withInput  ("Sidechain", juce::AudioChannelSet::stereo(), true)),
+                        .withInput  ("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
 }
