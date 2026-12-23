@@ -18,7 +18,7 @@ jobs:
         with:
           arch: x64
 
-      - name: Install WebView2 SDK & inject MSBuild props
+      - name: Install WebView2 SDK
         shell: pwsh
         run: |
           $pkgDir = Join-Path $env:RUNNER_TEMP "webview2"
@@ -36,33 +36,36 @@ jobs:
           $header = Get-ChildItem -Path $pkgDir -Recurse -Filter "WebView2.h" | Select-Object -First 1
           if (-not $header) { throw "WebView2.h not found after NuGet install!" }
 
-          $incDir = Split-Path -Parent $header.FullName
-          Write-Host "Found WebView2.h at: $incDir"
+          $dllFile = Get-ChildItem -Path $pkgDir -Recurse -Filter "WebView2Loader.dll" | Where-Object { $_.FullName -match "x64" } | Select-Object -First 1
+          Write-Host "WebView2 package root: $pkgDir"
+          Write-Host "Loader dll: $($dllFile.FullName)"
 
-          $propsXml = @"
-          <Project>
-            <PropertyGroup>
-              <ExternalIncludePath>`$(ExternalIncludePath);$incDir</ExternalIncludePath>
-            </PropertyGroup>
-          </Project>
-          "@
-          Set-Content -Path "Directory.Build.props" -Value $propsXml -Encoding UTF8
+          "WEBVIEW2_PKG_DIR=$pkgDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          if ($dllFile) {
+            "WEBVIEW2_DLL=$($dllFile.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
 
       - name: Configure CMake (JUCE 8)
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        shell: pwsh
+        run: cmake -B build -A x64 -DCMAKE_BUILD_TYPE=Release -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:WEBVIEW2_PKG_DIR"
 
       - name: Build KRAZI VST3
-        run: >
-          cmake --build build --config Release
-          --target KRAZI_VST3 -j 4
+        run: cmake --build build --config Release --target KRAZI_VST3 -j 4
 
       - name: Locate & Archive VST3 Bundle
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $vst = Get-ChildItem -Path build -Recurse -Filter "KRAZI.vst3" | Select-Object -First 1
-          if (-not $vst) { throw "KRAZI.vst3 not found!" }
+          $vst = Get-ChildItem -Path build -Recurse -Directory -Filter "KRAZI.vst3" | Select-Object -First 1
+          if (-not $vst) { throw "KRAZI.vst3 bundle folder not found!" }
           Copy-Item -Recurse -Force $vst.FullName "dist\KRAZI.vst3"
+
+          $winBin = "dist\KRAZI.vst3\Contents\x86_64-win"
+          if ($env:WEBVIEW2_DLL -and (Test-Path $winBin)) {
+            Copy-Item -Force $env:WEBVIEW2_DLL $winBin
+          }
+          Write-Host "=== Bundle contents ==="
+          Get-ChildItem -Recurse "dist\KRAZI.vst3" | Select-Object FullName, Length
 
       - name: Upload KRAZI.vst3 Artifact
         uses: actions/upload-artifact@v4
