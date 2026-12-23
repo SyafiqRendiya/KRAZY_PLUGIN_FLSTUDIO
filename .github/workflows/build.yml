@@ -21,14 +21,33 @@ jobs:
       - name: Install WebView2 SDK (NuGet)
         shell: pwsh
         run: |
-          nuget install Microsoft.Web.WebView2 -OutputDirectory "$env:RUNNER_TEMP\webview2"
-          $inc = Get-ChildItem "$env:RUNNER_TEMP\webview2" -Recurse -Filter "WebView2.h" | Select-Object -First 1
-          if (-not $inc) { throw "WebView2.h not found after nuget install" }
-          $incDir = Split-Path -Parent $inc.FullName
-          "WEBVIEW2_INCLUDE_DIR=$incDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $pkgDir = Join-Path $env:RUNNER_TEMP "webview2"
+          New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
+
+          $nuget = Get-Command nuget -ErrorAction SilentlyContinue
+          if (-not $nuget) {
+            $nugetExe = Join-Path $pkgDir "nuget.exe"
+            Invoke-WebRequest -Uri "https://dist.nuget.org/win-x86-commandline/latest/nuget.exe" -OutFile $nugetExe
+            & $nugetExe install Microsoft.Web.WebView2 -OutputDirectory $pkgDir -NonInteractive
+          } else {
+            & $nuget.Source install Microsoft.Web.WebView2 -OutputDirectory $pkgDir -NonInteractive
+          }
+
+          $header = Get-ChildItem -Path $pkgDir -Recurse -Filter "WebView2.h" | Select-Object -First 1
+          if (-not $header) { throw "WebView2.h not found after NuGet install!" }
+
+          $incDir = Split-Path -Parent $header.FullName
+          Write-Host "Found WebView2.h at: $incDir"
+
+          $currentInclude = $env:INCLUDE
+          if ([string]::IsNullOrWhiteSpace($currentInclude)) {
+            "INCLUDE=$incDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          } else {
+            "INCLUDE=$currentInclude;$incDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
 
       - name: Configure CMake (JUCE 8)
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="/I\"%WEBVIEW2_INCLUDE_DIR%\""
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build KRAZI VST3
         run: >
