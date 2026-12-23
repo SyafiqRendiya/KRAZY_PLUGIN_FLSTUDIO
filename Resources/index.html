@@ -1568,6 +1568,7 @@
     overflow: hidden !important;
   }
   #pluginChassis.plugin {
+    position: relative !important;
     width: 100vw !important;
     height: 100vh !important;
     max-width: none !important;
@@ -1591,45 +1592,115 @@
   }
   #pluginChassis .deck-body {
     max-width: none !important;
+    width: 100% !important;
     flex: 1 1 auto !important;
     display: flex !important;
     flex-direction: column !important;
-    justify-content: space-between !important;
-    padding: 4px 22px 10px !important;
+    justify-content: flex-start !important;
+    padding: 4px 20px 8px !important;
     gap: 8px !important;
     box-sizing: border-box !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    scrollbar-width: thin !important;
+    scrollbar-color: #7A3D1D transparent !important;
   }
-  body.is-native-vst #playDemoBtn,
-  body.is-native-vst #uploadBtn,
-  body.is-native-vst #sourceTag {
+  /* Lock desktop 2-column grids so shrinking FL window NEVER collapses to 1-col / 2x2 */
+  #pluginChassis .controls-grid {
+    display: grid !important;
+    grid-template-columns: 0.96fr 1.48fr !important;
+    gap: 10px !important;
+  }
+  #pluginChassis .gran-grid {
+    display: grid !important;
+    grid-template-columns: 1fr 1.42fr !important;
+    gap: 10px !important;
+  }
+  #pluginChassis .shaper-grid {
+    display: grid !important;
+    grid-template-columns: 1fr 1.42fr !important;
+    gap: 10px !important;
+  }
+  #pluginChassis .ht-subbar {
+    display: grid !important;
+    grid-template-columns: 1.05fr 1fr !important;
+    gap: 10px !important;
+  }
+  #pluginChassis .gran-subbar {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 10px !important;
+  }
+  #pluginChassis .card {
+    padding: 10px 12px !important;
+  }
+  /* Bigger, tighter knobs in TONE & OUTPUT (and matching rows) so text is crisp & everything fits */
+  #pluginChassis .knobs-row {
+    display: grid !important;
+    grid-template-columns: repeat(4, 1fr) !important;
+    gap: 2px !important;
+    row-gap: 6px !important;
+    padding-top: 2px !important;
+    align-items: center !important;
+  }
+  #pluginChassis .knob-unit {
+    gap: 4px !important;
+  }
+  #pluginChassis .knob-svg-wrap {
+    width: 82px !important;
+    height: 82px !important;
+  }
+  #pluginChassis .knob-cap {
+    width: 56px !important;
+    height: 56px !important;
+  }
+  #pluginChassis .knob-indicator {
+    top: 5px !important;
+    height: 15px !important;
+    transform-origin: 50% 23px !important;
+  }
+  #pluginChassis .knob-label {
+    font-size: 13px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.04em !important;
+  }
+  #pluginChassis .knob-val {
+    font-size: 11px !important;
+    padding: 2px 9px !important;
+  }
+  /* Keep compact scope height so all 4 tabs & footer stay visible without clipping */
+  #pluginChassis .scope-deck {
+    min-height: 92px !important;
+  }
+  /* Always hide browser demo controls inside VST3 bundle (zero race condition!) */
+  #playDemoBtn,
+  #uploadBtn,
+  #sourceTag {
     display: none !important;
   }
   .fl-live-badge {
-    display: none;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 16px;
-    border-radius: 999px;
-    background: #2B6E41;
-    color: #FFF6DF;
-    border: 2.5px solid #2B150A;
-    box-shadow: 0 3px 0 #2B150A;
-    font-weight: 800;
-    font-size: 12px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    white-space: nowrap;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    padding: 7px 14px !important;
+    border-radius: 999px !important;
+    background: #2B6E41 !important;
+    color: #FFF6DF !important;
+    border: 2.5px solid #2B150A !important;
+    box-shadow: 0 3px 0 #2B150A !important;
+    font-weight: 800 !important;
+    font-size: 11.5px !important;
+    letter-spacing: 0.07em !important;
+    text-transform: uppercase !important;
+    white-space: nowrap !important;
   }
   .fl-live-dot {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: #8EFFA8;
-    border: 1.5px solid #2B150A;
-    box-shadow: 0 0 8px rgba(142, 255, 168, 0.9);
-  }
-  body.is-native-vst .fl-live-badge {
-    display: inline-flex !important;
+    width: 9px !important;
+    height: 9px !important;
+    border-radius: 50% !important;
+    background: #8EFFA8 !important;
+    border: 1.5px solid #2B150A !important;
+    box-shadow: 0 0 8px rgba(142, 255, 168, 0.9) !important;
   }
 </style>
 </head>
@@ -2758,7 +2829,7 @@
     closeDeleteConfirm();
   
   // ===== NATIVE FL STUDIO (JUCE 8 WebView2) LIVE BRIDGE =====
-  const IS_NATIVE_VST = !!window.__KRAZI_NATIVE__;
+  const IS_NATIVE_VST = true;
   const lastNativeParams = {};
   const MOD_MAP = { halftone: 0, halftime: 0, granular: 1, shaper: 2, sidechain: 3 };
   const HT_BAND_MAP = { full: 0, low: 1, mid: 2, high: 3 };
@@ -4886,23 +4957,23 @@
     var ftr = document.querySelector('#pluginChassis .plugin-footer') || document.querySelector('#pluginChassis footer');
     if (!body) return;
     body.style.zoom = '';
-    var used = (hdr ? hdr.offsetHeight : 0) + (ftr ? ftr.offsetHeight : 0) + 12;
+    var used = (hdr ? hdr.offsetHeight : 0) + (ftr ? ftr.offsetHeight : 0) + 8;
     var availH = window.innerHeight - used;
     var needH = body.scrollHeight;
-    if (availH > 0 && needH > availH) {
-      var z = Math.max(0.62, availH / needH);
+    if (availH > 0 && needH > availH + 2) {
+      var z = Math.max(0.76, availH / needH);
       body.style.zoom = z.toFixed(3);
     }
   }
   window.addEventListener('resize', fitZoom);
   window.addEventListener('load', fitZoom);
   document.addEventListener('click', function() {
-    setTimeout(fitZoom, 50);
-    setTimeout(fitZoom, 200);
+    setTimeout(fitZoom, 40);
+    setTimeout(fitZoom, 180);
   });
   fitZoom();
-  setTimeout(fitZoom, 150);
-  setTimeout(fitZoom, 400);
+  setTimeout(fitZoom, 120);
+  setTimeout(fitZoom, 350);
 })();
 </script>
 </body>
