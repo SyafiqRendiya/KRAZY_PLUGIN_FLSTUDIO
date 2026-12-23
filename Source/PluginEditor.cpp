@@ -57,6 +57,21 @@ KraziAudioProcessorEditor::KraziAudioProcessorEditor (KraziAudioProcessor& p)
     setResizable (true, true);
     setResizeLimits (780, 500, 1400, 960);
     setSize (940, 620);
+    startTimerHz (24);
+}
+
+KraziAudioProcessorEditor::~KraziAudioProcessorEditor()
+{
+    stopTimer();
+}
+
+void KraziAudioProcessorEditor::timerCallback()
+{
+    if (webView)
+    {
+        const auto js = "window.__kraziOnHostAudio && window.__kraziOnHostAudio(" + audioProcessor.getLiveVisualSnapshot() + ");";
+        webView->evaluateJavascript (js);
+    }
 }
 
 void KraziAudioProcessorEditor::paint (juce::Graphics& g)

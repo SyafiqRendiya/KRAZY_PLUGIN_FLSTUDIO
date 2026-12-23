@@ -239,13 +239,15 @@ void KraziAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     double bpm = 124.0;
     double hostPpq = 0.0;
     bool hasHostPpq = false;
+    bool isHostPlaying = false;
     if (auto* ph = getPlayHead())
     {
         if (auto pos = ph->getPosition())
         {
             if (auto hostBpm = pos->getBpm())
                 if (*hostBpm > 20.0 && *hostBpm < 300.0) bpm = *hostBpm;
-            if (pos->getIsPlaying())
+            isHostPlaying = pos->getIsPlaying();
+            if (isHostPlaying)
             {
                 if (auto ppq = pos->getPpqPosition())
                 {
@@ -255,6 +257,10 @@ void KraziAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
         }
     }
+    liveBpm.store (static_cast<float> (bpm), std::memory_order_relaxed);
+    livePlaying.store (isHostPlaying, std::memory_order_relaxed);
+    if (hasHostPpq)
+        livePpq.store (static_cast<float> (hostPpq), std::memory_order_relaxed);
 
     const bool htOn = apvts.getRawParameterValue ("htOn")->load() > 0.5f;
     const bool gOn  = apvts.getRawParameterValue ("gOn")->load()  > 0.5f;
@@ -332,6 +338,8 @@ void KraziAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float scSplitCoef = 1.0f - std::exp (-2.0f * kPi * scSplitHz / static_cast<float> (currentSr));
 
     const double beatsPerSample = bpm / (60.0 * currentSr);
+
+    float blockPeakL = 0.0f, blockPeakR = 0.0f;
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -547,9 +555,26 @@ void KraziAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         }
 
         // Master gain + transparent soft-clip limiter safety ceiling
-        left[i]  = softClip (oL * outGain);
-        right[i] = softClip (oR * outGain);
+        const float fL = softClip (oL * outGain);
+        const float fR = softClip (oR * outGain);
+        left[i]  = fL;
+        right[i] = fR;
+
+        // Lock-free visual telemetry (waveform + peak meters)
+        const float aL = std::abs (fL);
+        const float aR = std::abs (fR);
+        if (aL > blockPeakL) blockPeakL = aL;
+        if (aR > blockPeakR) blockPeakR = aR;
+        if (++scopeDecimCounter >= 180)
+        {
+            scopeDecimCounter = 0;
+            const int wp = scopeWritePos.load (std::memory_order_relaxed);
+            scopeData[static_cast<size_t> (wp)].store (0.5f * (fL + fR), std::memory_order_relaxed);
+            scopeWritePos.store ((wp + 1) % kScopeSize, std::memory_order_relaxed);
+        }
     }
+    livePeakL.store (juce::jmax (blockPeakL, livePeakL.load (std::memory_order_relaxed) * 0.78f), std::memory_order_relaxed);
+    livePeakR.store (juce::jmax (blockPeakR, livePeakR.load (std::memory_order_relaxed) * 0.78f), std::memory_order_relaxed);
 }
 
 void KraziAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -574,4 +599,25 @@ juce::AudioProcessorEditor* KraziAudioProcessor::createEditor()
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new KraziAudioProcessor();
+}
+
+juce::String KraziAudioProcessor::getLiveVisualSnapshot() const
+{
+    juce::String s;
+    s.preallocateBytes (512);
+    s << "{\"pL\":" << juce::String (livePeakL.load (std::memory_order_relaxed), 3)
+      << ",\"pR\":" << juce::String (livePeakR.load (std::memory_order_relaxed), 3)
+      << ",\"bpm\":" << juce::String (liveBpm.load (std::memory_order_relaxed), 1)
+      << ",\"play\":" << (livePlaying.load (std::memory_order_relaxed) ? "1" : "0")
+      << ",\"ppq\":" << juce::String (livePpq.load (std::memory_order_relaxed), 2)
+      << ",\"w\":[";
+    const int wp = scopeWritePos.load (std::memory_order_relaxed);
+    for (int i = 0; i < kScopeSize; ++i)
+    {
+        if (i > 0) s << ",";
+        const int idx = (wp + i) % kScopeSize;
+        s << juce::String (scopeData[static_cast<size_t> (idx)].load (std::memory_order_relaxed), 3);
+    }
+    s << "]}";
+    return s;
 }

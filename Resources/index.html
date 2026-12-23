@@ -4934,8 +4934,45 @@
       simPhase += dt * 1.1;
     }
 
-    meterPeakL *= 0.92;
-    meterPeakR *= 0.92;
+    // Real live FL Studio waveform overlay on HALFTIME & GRANULAR (bounces live with beat!)
+    if (typeof liveWave !== 'undefined' && liveWave.length > 4 && (performance.now() - liveLastTime < 1500)) {
+      const amp = h * 0.42;
+      // Soft filled glow under live wave
+      c2d.save();
+      c2d.beginPath();
+      for (let i = 0; i < liveWave.length; i++) {
+        const px = (i / (liveWave.length - 1)) * w;
+        const py = mid - Math.max(-1, Math.min(1, liveWave[i] * 1.35)) * amp;
+        if (i === 0) c2d.moveTo(px, py); else c2d.lineTo(px, py);
+      }
+      c2d.strokeStyle = state.activeMod === 'granular' ? '#2B6E41' : '#C2582C';
+      c2d.lineWidth = 2.6;
+      c2d.stroke();
+
+      // Live pulsing peak dot right at the right edge when audio is hitting
+      if (livePeak > 0.015) {
+        const dotX = (liveHostPlaying ? ((liveHostPpq % 1) * w) : w * 0.5);
+        const dotY = mid - Math.min(1, livePeak * 1.2) * (amp * 0.7);
+        c2d.strokeStyle = 'rgba(43, 21, 10, 0.45)';
+        c2d.lineWidth = 1.6;
+        c2d.beginPath();
+        c2d.moveTo(dotX, 0);
+        c2d.lineTo(dotX, h);
+        c2d.stroke();
+
+        c2d.fillStyle = '#EAB942';
+        c2d.beginPath();
+        c2d.arc(dotX, dotY, 4 + livePeak * 4, 0, Math.PI * 2);
+        c2d.fill();
+        c2d.strokeStyle = '#2B150A';
+        c2d.lineWidth = 1.6;
+        c2d.stroke();
+      }
+      c2d.restore();
+    }
+
+    meterPeakL *= 0.90;
+    meterPeakR *= 0.90;
     meterL.style.width = `${Math.min(100, meterPeakL * 145)}%`;
     meterR.style.width = `${Math.min(100, meterPeakR * 145)}%`;
 
@@ -5042,6 +5079,34 @@
       }
     });
   });
+
+
+  // Receive real-time waveform, meters, BPM, & Play/Stop state from FL Studio C++ AudioProcessor
+  let liveWave = [];
+  let livePeak = 0;
+  let liveHostBpm = 124;
+  let liveHostPlaying = false;
+  let liveHostPpq = 0;
+  let liveLastTime = 0;
+
+  window.__kraziOnHostAudio = function(d) {
+    if (!d) return;
+    if (Array.isArray(d.w)) liveWave = d.w;
+    livePeak = Math.max(d.pL || 0, d.pR || 0);
+    meterPeakL = Math.max(meterPeakL, d.pL || 0);
+    meterPeakR = Math.max(meterPeakR, d.pR || 0);
+    if (d.bpm > 10) liveHostBpm = d.bpm;
+    liveHostPlaying = !!d.play;
+    if (Number.isFinite(d.ppq)) liveHostPpq = d.ppq;
+    liveLastTime = performance.now();
+
+    const badge = document.getElementById('flLiveBadge');
+    if (badge) {
+      const bpmTxt = Math.round(liveHostBpm);
+      const stTxt = liveHostPlaying ? 'PLAY' : 'STOP';
+      badge.innerHTML = `<span class="fl-live-dot"></span>FL LIVE · ${bpmTxt} BPM · ${stTxt}`;
+    }
+  };
 
   document.body.classList.add('is-native-vst');
   syncAllNativeParams();

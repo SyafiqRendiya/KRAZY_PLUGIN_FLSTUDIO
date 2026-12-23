@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 #include <array>
+#include <atomic>
 #include <vector>
 
 class KraziAudioProcessor : public juce::AudioProcessor
@@ -38,6 +39,10 @@ public:
 
     // Thread-safe parameter update helper called from WebView2 UI
     void setParamNormalized (const juce::String& paramId, float value);
+
+    // Live lock-free visual telemetry for WebView2 UI (waveform, meters, BPM, transport)
+    static constexpr int kScopeSize = 64;
+    juce::String getLiveVisualSnapshot() const;
 
 private:
     static constexpr int kMaxBufSeconds = 6;
@@ -92,6 +97,15 @@ private:
 
     float readBufLinear (const std::vector<float>& buf, double pos) const;
     float softClip (float x) const;
+
+    std::array<std::atomic<float>, kScopeSize> scopeData {};
+    std::atomic<int>   scopeWritePos { 0 };
+    int scopeDecimCounter = 0;
+    std::atomic<float> livePeakL { 0.0f };
+    std::atomic<float> livePeakR { 0.0f };
+    std::atomic<float> liveBpm { 124.0f };
+    std::atomic<bool>  livePlaying { false };
+    std::atomic<float> livePpq { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KraziAudioProcessor)
 };

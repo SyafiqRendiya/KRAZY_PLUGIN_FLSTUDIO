@@ -2,14 +2,16 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "PluginProcessor.h"
 
-class KraziAudioProcessorEditor : public juce::AudioProcessorEditor
+class KraziAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                  private juce::Timer
 {
 public:
     explicit KraziAudioProcessorEditor (KraziAudioProcessor&);
-    ~KraziAudioProcessorEditor() override = default;
+    ~KraziAudioProcessorEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void timerCallback() override;
 
 private:
     KraziAudioProcessor& audioProcessor;
