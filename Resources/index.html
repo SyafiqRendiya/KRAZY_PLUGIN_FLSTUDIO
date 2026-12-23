@@ -1559,23 +1559,46 @@
     width: 100vw !important;
     height: 100vh !important;
     min-height: 0 !important;
-    padding: 6px !important;
+    padding: 0 !important;
     margin: 0 !important;
     box-sizing: border-box !important;
     display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
+    align-items: stretch !important;
+    justify-content: stretch !important;
     overflow: hidden !important;
   }
   #pluginChassis.plugin {
-    width: 900px !important;
-    max-width: 900px !important;
-    flex-shrink: 0 !important;
-    transform-origin: center center !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    border-radius: 0 !important;
+    border: 4px solid #5C2C14 !important;
+    box-shadow: inset 0 0 0 2px #2B150A !important;
+    box-sizing: border-box !important;
     margin: 0 !important;
-    box-shadow: 0 0 0 2px #2B150A, 0 12px 32px rgba(0, 0, 0, 0.65) !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
   }
-
+  #pluginChassis .plugin-bg {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+  }
+  #pluginChassis .deck-body {
+    max-width: none !important;
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    padding: 4px 22px 10px !important;
+    gap: 8px !important;
+    box-sizing: border-box !important;
+  }
   body.is-native-vst #playDemoBtn,
   body.is-native-vst #uploadBtn,
   body.is-native-vst #sourceTag {
@@ -4857,34 +4880,29 @@
 
 <script id="krazi-fit-js">
 (function() {
-  function fitPlugin() {
-    var el = document.getElementById('pluginChassis');
-    if (!el) return;
-    el.style.transform = 'none';
-    var vw = window.innerWidth - 12;
-    var vh = window.innerHeight - 12;
-    var bw = el.offsetWidth || 900;
-    var bh = el.offsetHeight || 720;
-    if (vw <= 0 || vh <= 0 || bw <= 0 || bh <= 0) return;
-    var scale = Math.min(vw / bw, vh / bh, 1.35);
-    el.style.transform = 'scale(' + scale.toFixed(4) + ')';
+  function fitZoom() {
+    var body = document.querySelector('#pluginChassis .deck-body');
+    var hdr = document.querySelector('#pluginChassis .plugin-header') || document.querySelector('#pluginChassis header');
+    var ftr = document.querySelector('#pluginChassis .plugin-footer') || document.querySelector('#pluginChassis footer');
+    if (!body) return;
+    body.style.zoom = '';
+    var used = (hdr ? hdr.offsetHeight : 0) + (ftr ? ftr.offsetHeight : 0) + 12;
+    var availH = window.innerHeight - used;
+    var needH = body.scrollHeight;
+    if (availH > 0 && needH > availH) {
+      var z = Math.max(0.62, availH / needH);
+      body.style.zoom = z.toFixed(3);
+    }
   }
-  window.addEventListener('resize', fitPlugin);
-  window.addEventListener('load', fitPlugin);
-  if (typeof ResizeObserver !== 'undefined') {
-    var ro = new ResizeObserver(function() {
-      requestAnimationFrame(fitPlugin);
-    });
-    var el = document.getElementById('pluginChassis');
-    if (el) ro.observe(el);
-  }
+  window.addEventListener('resize', fitZoom);
+  window.addEventListener('load', fitZoom);
   document.addEventListener('click', function() {
-    setTimeout(fitPlugin, 40);
-    setTimeout(fitPlugin, 180);
+    setTimeout(fitZoom, 50);
+    setTimeout(fitZoom, 200);
   });
-  fitPlugin();
-  setTimeout(fitPlugin, 120);
-  setTimeout(fitPlugin, 400);
+  fitZoom();
+  setTimeout(fitZoom, 150);
+  setTimeout(fitZoom, 400);
 })();
 </script>
 </body>
