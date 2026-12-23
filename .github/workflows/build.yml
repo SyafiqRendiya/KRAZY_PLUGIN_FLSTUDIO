@@ -18,7 +18,7 @@ jobs:
         with:
           arch: x64
 
-      - name: Install WebView2 SDK (NuGet)
+      - name: Install WebView2 SDK & inject MSBuild props
         shell: pwsh
         run: |
           $pkgDir = Join-Path $env:RUNNER_TEMP "webview2"
@@ -39,12 +39,14 @@ jobs:
           $incDir = Split-Path -Parent $header.FullName
           Write-Host "Found WebView2.h at: $incDir"
 
-          $currentInclude = $env:INCLUDE
-          if ([string]::IsNullOrWhiteSpace($currentInclude)) {
-            "INCLUDE=$incDir" | Out-File -FilePath $env:GITHUB_ENV -Append
-          } else {
-            "INCLUDE=$currentInclude;$incDir" | Out-File -FilePath $env:GITHUB_ENV -Append
-          }
+          $propsXml = @"
+          <Project>
+            <PropertyGroup>
+              <ExternalIncludePath>`$(ExternalIncludePath);$incDir</ExternalIncludePath>
+            </PropertyGroup>
+          </Project>
+          "@
+          Set-Content -Path "Directory.Build.props" -Value $propsXml -Encoding UTF8
 
       - name: Configure CMake (JUCE 8)
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
