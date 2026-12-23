@@ -2911,110 +2911,6 @@
     }
     closeDeleteConfirm();
   
-  // ===== NATIVE FL STUDIO (JUCE 8 WebView2) LIVE BRIDGE =====
-  const IS_NATIVE_VST = true;
-  const lastNativeParams = {};
-  const MOD_MAP = { halftone: 0, halftime: 0, granular: 1, shaper: 2, sidechain: 3 };
-  const HT_BAND_MAP = { full: 0, low: 1, mid: 2, high: 3 };
-  const G_SHAPE_MAP = { sine: 0, hann: 1, triangle: 2, rect: 3 };
-  const G_PMODE_MAP = { fwd: 0, rev: 1, pingpong: 2 };
-  const SH_TGT_MAP = { vol: 0, filter: 1, pan: 2 };
-  const SH_SHAPE_MAP = { sine: 0, ramp: 1, saw: 2, gate: 3, pump: 4 };
-  const SC_BAND_MAP = { full: 0, low: 1, high: 2 };
-  const SC_SHAPE_MAP = { classic: 0, tight: 1, wide: 2, snap: 3, sub: 4 };
-  const SC_TRIG_MAP = { sync: 0, manual: 1, ext: 2 };
-
-  function emitNativeParam(id, val) {
-    if (!Number.isFinite(val)) return;
-    if (lastNativeParams[id] === val) return;
-    lastNativeParams[id] = val;
-    if (window.__JUCE__ && window.__JUCE__.backend && typeof window.__JUCE__.backend.emitEvent === 'function') {
-      window.__JUCE__.backend.emitEvent('setParam', { id, value: val });
-    }
-  }
-
-  function syncAllNativeParams() {
-    if (!IS_NATIVE_VST) return;
-    emitNativeParam('activeMod',   MOD_MAP[state.activeMod] ?? 0);
-    emitNativeParam('htOn',        state.htOn ? 1 : 0);
-    emitNativeParam('gOn',         state.gOn  ? 1 : 0);
-    emitNativeParam('shOn',        state.shOn ? 1 : 0);
-    emitNativeParam('scOn',        state.scOn ? 1 : 0);
-    emitNativeParam('bypass',      state.bypassed ? 1 : 0);
-    emitNativeParam('outputDb',    state.outputDb);
-    // Halftime
-    emitNativeParam('htRatio',     state.ratio);
-    emitNativeParam('htLoopBeats', state.loopBeats);
-    emitNativeParam('htSmooth',    state.smooth);
-    emitNativeParam('htMix',       state.mix);
-    emitNativeParam('htSubKeep',   state.subKeep);
-    emitNativeParam('htBand',      HT_BAND_MAP[state.bandMode] ?? 0);
-    emitNativeParam('htDir',       state.htDir === 'rev' ? 1 : 0);
-    emitNativeParam('htTransient', state.htTransient);
-    emitNativeParam('htPitchOff',  state.htPitchOffset);
-    // Granular
-    emitNativeParam('gSizeMs',     state.gSizeMs);
-    emitNativeParam('gDensity',    state.gDensity);
-    emitNativeParam('gPitch',      state.gPitch);
-    emitNativeParam('gSpray',      state.gSpray);
-    emitNativeParam('gReverse',    state.gReverse);
-    emitNativeParam('gMix',        state.gMix);
-    emitNativeParam('gSpread',     state.gSpread);
-    emitNativeParam('gPosition',   state.gPosition);
-    emitNativeParam('gShape',      G_SHAPE_MAP[state.gShape] ?? 1);
-    emitNativeParam('gFreeze',     state.gFreeze ? 1 : 0);
-    emitNativeParam('gPlayMode',   G_PMODE_MAP[state.gPlayMode] ?? 0);
-    emitNativeParam('gRndPitch',   state.gRndPitch);
-    emitNativeParam('gRndSize',    state.gRndSize);
-    emitNativeParam('gRndPan',     state.gRndPan);
-    // Shaper
-    emitNativeParam('shTarget',    SH_TGT_MAP[state.shTarget] ?? 0);
-    emitNativeParam('shRateMode',  state.shRateMode === 'hz' ? 1 : 0);
-    emitNativeParam('shRate',      state.shRate);
-    emitNativeParam('shHz',        state.shHz);
-    emitNativeParam('shShape',     SH_SHAPE_MAP[state.shShape] ?? 3);
-    emitNativeParam('shDepth',     state.shDepth);
-    emitNativeParam('shSmooth',    state.shSmooth);
-    emitNativeParam('shPhase',     state.shPhase);
-    emitNativeParam('shMix',       state.shMix);
-    emitNativeParam('shPolarity',  state.shPolarity === 'bi' ? 1 : 0);
-    // Sidechain
-    emitNativeParam('scRate',      state.scRate);
-    emitNativeParam('scBand',      SC_BAND_MAP[state.scBand] ?? 0);
-    emitNativeParam('scShape',     SC_SHAPE_MAP[state.scShape] ?? 0);
-    emitNativeParam('scDepth',     state.scDepth);
-    emitNativeParam('scLength',    state.scLength);
-    emitNativeParam('scSmooth',    state.scSmooth);
-    emitNativeParam('scMix',       state.scMix);
-    emitNativeParam('scTrig',      SC_TRIG_MAP[state.scTrig] ?? 0);
-    emitNativeParam('scSplitHz',   state.scSplitHz);
-    emitNativeParam('scAttackMs',  state.scAttackMs);
-    emitNativeParam('scReleaseMs', state.scReleaseMs);
-    emitNativeParam('scThreshDb',  state.scThreshDb);
-  }
-
-
-  // Independent per-module ON/OFF state (all 4 can run simultaneously!)
-  state.htOn = true;
-  state.gOn  = false;
-  state.shOn = false;
-  state.scOn = false;
-
-  document.querySelectorAll('#modRackStrip .rack-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const k = btn.dataset.on;
-      state[k] = !state[k];
-      btn.classList.toggle('is-on', state[k]);
-      emitNativeParam(k, state[k] ? 1 : 0);
-    });
-  });
-
-  if (IS_NATIVE_VST) {
-    document.body.classList.add('is-native-vst');
-    syncAllNativeParams();
-    setInterval(syncAllNativeParams, 60);
-  }
-
   populatePresets();
     presetDD.classList.add('open');
     presetTrigger.setAttribute('aria-expanded', 'true');
@@ -5045,6 +4941,111 @@
 
     requestAnimationFrame(drawScope);
   }
+
+  // ===== NATIVE FL STUDIO (JUCE 8 WebView2) LIVE BRIDGE =====
+  const IS_NATIVE_VST = true;
+  const lastNativeParams = {};
+  const MOD_MAP = { halftime: 0, granular: 1, shaper: 2, sidechain: 3 };
+  const HT_BAND_MAP = { full: 0, low: 1, mid: 2, high: 3 };
+  const G_SHAPE_MAP = { sine: 0, hann: 1, triangle: 2, rect: 3 };
+  const G_PMODE_MAP = { fwd: 0, rev: 1, pingpong: 2 };
+  const SH_TGT_MAP = { vol: 0, filter: 1, pan: 2 };
+  const SH_SHAPE_MAP = { sine: 0, ramp: 1, saw: 2, gate: 3, pump: 4 };
+  const SC_BAND_MAP = { full: 0, low: 1, high: 2 };
+  const SC_SHAPE_MAP = { classic: 0, tight: 1, wide: 2, snap: 3, sub: 4 };
+  const SC_TRIG_MAP = { sync: 0, manual: 1, ext: 2 };
+
+  const RACK_LABELS = { htOn: 'Halftime', gOn: 'Granular', shOn: 'Shaper', scOn: 'Sidechain' };
+  state.htOn = true;
+  state.gOn  = false;
+  state.shOn = false;
+  state.scOn = false;
+
+  function emitNativeParam(id, val) {
+    if (!Number.isFinite(val)) return;
+    if (lastNativeParams[id] === val) return;
+    lastNativeParams[id] = val;
+    if (window.__JUCE__ && window.__JUCE__.backend && typeof window.__JUCE__.backend.emitEvent === 'function') {
+      window.__JUCE__.backend.emitEvent('setParam', { id, value: val });
+    }
+  }
+
+  function syncAllNativeParams() {
+    emitNativeParam('activeMod',   MOD_MAP[state.activeMod] ?? 0);
+    emitNativeParam('htOn',        state.htOn ? 1 : 0);
+    emitNativeParam('gOn',         state.gOn  ? 1 : 0);
+    emitNativeParam('shOn',        state.shOn ? 1 : 0);
+    emitNativeParam('scOn',        state.scOn ? 1 : 0);
+    emitNativeParam('bypass',      state.bypassed ? 1 : 0);
+    emitNativeParam('outputDb',    state.outputDb);
+    // Halftime
+    emitNativeParam('htRatio',     state.ratio);
+    emitNativeParam('htLoopBeats', state.loopBeats);
+    emitNativeParam('htSmooth',    state.smooth);
+    emitNativeParam('htMix',       state.mix);
+    emitNativeParam('htSubKeep',   state.subKeep);
+    emitNativeParam('htBand',      HT_BAND_MAP[state.bandMode] ?? 0);
+    emitNativeParam('htDir',       state.htDir === 'rev' ? 1 : 0);
+    emitNativeParam('htTransient', state.htTransient);
+    emitNativeParam('htPitchOff',  state.htPitchOffset);
+    // Granular
+    emitNativeParam('gSizeMs',     state.gSizeMs);
+    emitNativeParam('gDensity',    state.gDensity);
+    emitNativeParam('gPitch',      state.gPitch);
+    emitNativeParam('gSpray',      state.gSpray);
+    emitNativeParam('gReverse',    state.gReverse);
+    emitNativeParam('gMix',        state.gMix);
+    emitNativeParam('gSpread',     state.gSpread);
+    emitNativeParam('gPosition',   state.gPosition);
+    emitNativeParam('gShape',      G_SHAPE_MAP[state.gShape] ?? 1);
+    emitNativeParam('gFreeze',     state.gFreeze ? 1 : 0);
+    emitNativeParam('gPlayMode',   G_PMODE_MAP[state.gPlayMode] ?? 0);
+    emitNativeParam('gRndPitch',   state.gRndPitch);
+    emitNativeParam('gRndSize',    state.gRndSize);
+    emitNativeParam('gRndPan',     state.gRndPan);
+    // Shaper
+    emitNativeParam('shTarget',    SH_TGT_MAP[state.shTarget] ?? 0);
+    emitNativeParam('shRateMode',  state.shRateMode === 'hz' ? 1 : 0);
+    emitNativeParam('shRate',      state.shRate);
+    emitNativeParam('shHz',        state.shHz);
+    emitNativeParam('shShape',     SH_SHAPE_MAP[state.shShape] ?? 3);
+    emitNativeParam('shDepth',     state.shDepth);
+    emitNativeParam('shSmooth',    state.shSmooth);
+    emitNativeParam('shPhase',     state.shPhase);
+    emitNativeParam('shMix',       state.shMix);
+    emitNativeParam('shPolarity',  state.shPolarity === 'bi' ? 1 : 0);
+    // Sidechain
+    emitNativeParam('scRate',      state.scRate);
+    emitNativeParam('scBand',      SC_BAND_MAP[state.scBand] ?? 0);
+    emitNativeParam('scShape',     SC_SHAPE_MAP[state.scShape] ?? 0);
+    emitNativeParam('scDepth',     state.scDepth);
+    emitNativeParam('scLength',    state.scLength);
+    emitNativeParam('scSmooth',    state.scSmooth);
+    emitNativeParam('scMix',       state.scMix);
+    emitNativeParam('scTrig',      SC_TRIG_MAP[state.scTrig] ?? 0);
+    emitNativeParam('scSplitHz',   state.scSplitHz);
+    emitNativeParam('scAttackMs',  state.scAttackMs);
+    emitNativeParam('scReleaseMs', state.scReleaseMs);
+    emitNativeParam('scThreshDb',  state.scThreshDb);
+  }
+
+  document.querySelectorAll('#modRackStrip .rack-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const k = btn.dataset.on;
+      state[k] = !state[k];
+      btn.classList.toggle('is-on', state[k]);
+      emitNativeParam(k, state[k] ? 1 : 0);
+      if (typeof showToast === 'function') {
+        showToast(`${RACK_LABELS[k] || k}: ${state[k] ? 'ON' : 'OFF'}`);
+      }
+    });
+  });
+
+  document.body.classList.add('is-native-vst');
+  syncAllNativeParams();
+  setInterval(syncAllNativeParams, 60);
 
   populatePresets();
   updateHud();
