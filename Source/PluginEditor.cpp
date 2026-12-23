@@ -55,8 +55,8 @@ KraziAudioProcessorEditor::KraziAudioProcessorEditor (KraziAudioProcessor& p)
     webView->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
 
     setResizable (true, true);
-    setResizeLimits (720, 580, 1280, 960);
-    setSize (880, 720);
+    setResizeLimits (640, 420, 1280, 960);
+    setSize (860, 560);
 }
 
 void KraziAudioProcessorEditor::paint (juce::Graphics& g)
