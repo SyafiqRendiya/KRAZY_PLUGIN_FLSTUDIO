@@ -18,8 +18,17 @@ jobs:
         with:
           arch: x64
 
+      - name: Install WebView2 SDK (NuGet)
+        shell: pwsh
+        run: |
+          nuget install Microsoft.Web.WebView2 -OutputDirectory "$env:RUNNER_TEMP\webview2"
+          $inc = Get-ChildItem "$env:RUNNER_TEMP\webview2" -Recurse -Filter "WebView2.h" | Select-Object -First 1
+          if (-not $inc) { throw "WebView2.h not found after nuget install" }
+          $incDir = Split-Path -Parent $inc.FullName
+          "WEBVIEW2_INCLUDE_DIR=$incDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - name: Configure CMake (JUCE 8)
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="/I\"%WEBVIEW2_INCLUDE_DIR%\""
 
       - name: Build KRAZI VST3
         run: >
