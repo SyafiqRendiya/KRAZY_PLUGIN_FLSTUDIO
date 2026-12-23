@@ -57,8 +57,11 @@ private:
 
     double currentSr = 44100.0;
     int maxBuf = 44100 * kMaxBufSeconds;
-    std::vector<float> ringL, ringR;
-    int writeIdx = 0;
+    // Separate ring buffers so Halftime & Granular can run simultaneously in series without collision
+    std::vector<float> htRingL, htRingR;
+    int htWriteIdx = 0;
+    std::vector<float> gRingL, gRingR;
+    int gWriteIdx = 0;
 
     // Halftime state
     double readPos = 0.0;

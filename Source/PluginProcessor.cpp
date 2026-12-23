@@ -19,6 +19,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout KraziAudioProcessor::createP
 
     // Core routing
     p.push_back (std::make_unique<juce::AudioParameterInt>   ("activeMod", "Active Module", 0, 3, 0));
+    p.push_back (std::make_unique<juce::AudioParameterBool>  ("htOn",      "Halftime ON",   true));
+    p.push_back (std::make_unique<juce::AudioParameterBool>  ("gOn",       "Granular ON",   false));
+    p.push_back (std::make_unique<juce::AudioParameterBool>  ("shOn",      "Shaper ON",     false));
+    p.push_back (std::make_unique<juce::AudioParameterBool>  ("scOn",      "Sidechain ON",  false));
     p.push_back (std::make_unique<juce::AudioParameterBool>  ("bypass",    "Bypass", false));
     p.push_back (std::make_unique<juce::AudioParameterFloat> ("outputDb",  "Output (dB)", -12.0f, 6.0f, 0.0f));
 
@@ -106,22 +110,33 @@ void KraziAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     currentSr = sampleRate > 8000.0 ? sampleRate : 44100.0;
     maxBuf = static_cast<int> (currentSr * kMaxBufSeconds);
-    ringL.assign (static_cast<size_t> (maxBuf), 0.0f);
-    ringR.assign (static_cast<size_t> (maxBuf), 0.0f);
-    writeIdx = 0;
+    htRingL.assign (static_cast<size_t> (maxBuf), 0.0f);
+    htRingR.assign (static_cast<size_t> (maxBuf), 0.0f);
+    gRingL.assign  (static_cast<size_t> (maxBuf), 0.0f);
+    gRingR.assign  (static_cast<size_t> (maxBuf), 0.0f);
+    htWriteIdx = 0;
+    gWriteIdx = 0;
     readPos = 0.0;
     samplesInCycle = 0;
     grainSpawnCounter = 0;
     shPhase = 0.0;
     scPhase = 0.0;
     scEnvFollow = 0.0f;
+    htEnvFast = 0.0f;
+    htEnvSlow = 0.0f;
+    htSubLpL = 0.0f; htSubLpR = 0.0f;
+    shLpL = 0.0f; shLpR = 0.0f;
+    scLpL = 0.0f; scLpR = 0.0f;
     for (auto& g : grains) g.active = false;
+    setLatencySamples (0);
 }
 
 void KraziAudioProcessor::releaseResources()
 {
-    ringL.clear();
-    ringR.clear();
+    htRingL.clear();
+    htRingR.clear();
+    gRingL.clear();
+    gRingR.clear();
 }
 
 float KraziAudioProcessor::readBufLinear (const std::vector<float>& buf, double pos) const
@@ -152,19 +167,19 @@ void KraziAudioProcessor::spawnGrain (double sr, float sizeMs, float pitchSt, fl
     for (auto& g : grains) { if (! g.active) { slot = &g; break; } }
     if (! slot) return;
 
-    const double spanSec = 2.2;
+    const double spanSec = 0.45; // Tight real-time window so beats don't lag noticeably
     const float sizeScale = 1.0f + (rng.nextFloat() * 2.0f - 1.0f) * rndSize * 0.5f;
-    const int gLen = juce::jmax (256, static_cast<int> ((sizeMs / 1000.0f) * sr * sizeScale));
-    const int baseOff = static_cast<int> ((1.0f - posNorm) * sr * spanSec) + static_cast<int> (sr * 0.03);
-    const int scatter = static_cast<int> ((rng.nextFloat() * 2.0f - 1.0f) * sr * 0.65 * spray);
-    const int offset = juce::jlimit (static_cast<int> (sr * 0.02), static_cast<int> (sr * spanSec), baseOff + scatter);
+    const int gLen = juce::jmax (128, static_cast<int> ((sizeMs / 1000.0f) * sr * sizeScale));
+    const int baseOff = static_cast<int> ((1.0f - posNorm) * sr * spanSec) + static_cast<int> (sr * 0.004);
+    const int scatter = static_cast<int> ((rng.nextFloat() * 2.0f - 1.0f) * sr * 0.14 * spray);
+    const int offset = juce::jlimit (static_cast<int> (sr * 0.003), static_cast<int> (sr * spanSec), baseOff + scatter);
 
     const bool isPP = (playMode == 2);
     const bool rev = (playMode == 1) ? true : isPP ? false : (rng.nextFloat() < revProb);
     const float rndSemi = (rng.nextFloat() * 2.0f - 1.0f) * 12.0f * rndPitch;
     const double rate = std::pow (2.0, static_cast<double> (pitchSt + rndSemi) / 12.0);
 
-    double startPos = static_cast<double> (writeIdx - offset);
+    double startPos = static_cast<double> (gWriteIdx - offset);
     if (startPos < 0.0) startPos += static_cast<double> (maxBuf);
 
     slot->active = true;
@@ -220,18 +235,31 @@ void KraziAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const bool bypassed = apvts.getRawParameterValue ("bypass")->load() > 0.5f;
     if (bypassed) return;
 
-    // Live DAW tempo sync from FL Studio AudioPlayHead
+    // Live DAW tempo & PPQ transport sync from FL Studio AudioPlayHead (zero drift!)
     double bpm = 124.0;
+    double hostPpq = 0.0;
+    bool hasHostPpq = false;
     if (auto* ph = getPlayHead())
     {
         if (auto pos = ph->getPosition())
         {
             if (auto hostBpm = pos->getBpm())
                 if (*hostBpm > 20.0 && *hostBpm < 300.0) bpm = *hostBpm;
+            if (pos->getIsPlaying())
+            {
+                if (auto ppq = pos->getPpqPosition())
+                {
+                    hostPpq = *ppq;
+                    hasHostPpq = true;
+                }
+            }
         }
     }
 
-    const int activeMod = static_cast<int> (apvts.getRawParameterValue ("activeMod")->load());
+    const bool htOn = apvts.getRawParameterValue ("htOn")->load() > 0.5f;
+    const bool gOn  = apvts.getRawParameterValue ("gOn")->load()  > 0.5f;
+    const bool shOn = apvts.getRawParameterValue ("shOn")->load() > 0.5f;
+    const bool scOn = apvts.getRawParameterValue ("scOn")->load() > 0.5f;
     const float outGain = std::pow (10.0f, apvts.getRawParameterValue ("outputDb")->load() / 20.0f);
 
     auto* left  = mainBuf.getWritePointer (0);
@@ -303,20 +331,28 @@ void KraziAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float subCoef = 1.0f - std::exp (-2.0f * kPi * htSubKeep / static_cast<float> (currentSr));
     const float scSplitCoef = 1.0f - std::exp (-2.0f * kPi * scSplitHz / static_cast<float> (currentSr));
 
+    const double beatsPerSample = bpm / (60.0 * currentSr);
+
     for (int i = 0; i < numSamples; ++i)
     {
-        const float dryL = left[i];
-        const float dryR = right[i];
-        float oL = dryL, oR = dryR;
+        float oL = left[i];
+        float oR = right[i];
+        const double curPpq = hasHostPpq ? (hostPpq + static_cast<double> (i) * beatsPerSample) : 0.0;
 
-        if (activeMod == 0) // HALFTIME
+        // 1. HALFTIME (series, dedicated ring buffer, zero-drift beat reset)
+        if (htOn)
         {
-            ringL[static_cast<size_t> (writeIdx)] = dryL;
-            ringR[static_cast<size_t> (writeIdx)] = dryR;
+            const float inL = oL, inR = oR;
+            htRingL[static_cast<size_t> (htWriteIdx)] = inL;
+            htRingR[static_cast<size_t> (htWriteIdx)] = inR;
 
-            if (samplesInCycle >= htLoopSamples) { samplesInCycle = 0; readPos = static_cast<double> (writeIdx); }
-            const float wL = readBufLinear (ringL, readPos);
-            const float wR = readBufLinear (ringR, readPos);
+            if (samplesInCycle >= htLoopSamples)
+            {
+                samplesInCycle = 0;
+                readPos = static_cast<double> (htWriteIdx);
+            }
+            const float wL = readBufLinear (htRingL, readPos);
+            const float wR = readBufLinear (htRingR, readPos);
 
             float env = 1.0f;
             if (samplesInCycle < htFadeSamples)
@@ -327,34 +363,46 @@ void KraziAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             float subL = 0.0f, subR = 0.0f;
             if (htSubKeep > 24.0f)
             {
-                htSubLpL += subCoef * (dryL - htSubLpL);
-                htSubLpR += subCoef * (dryR - htSubLpR);
+                htSubLpL += subCoef * (inL - htSubLpL);
+                htSubLpR += subCoef * (inR - htSubLpR);
                 subL = htSubLpL; subR = htSubLpR;
             }
 
-            const float pk = juce::jmax (std::abs (dryL), std::abs (dryR));
+            const float pk = juce::jmax (std::abs (inL), std::abs (inR));
             htEnvFast = pk > htEnvFast ? htEnvFast + 0.12f * (pk - htEnvFast) : htEnvFast * 0.992f;
             htEnvSlow += 0.002f * (pk - htEnvSlow);
             const float transBoost = juce::jlimit (0.0f, 1.0f, (htEnvFast - htEnvSlow) * 6.0f) * htTrans;
 
-            oL = subL + dryL * transBoost * 0.5f + dryL * (1.0f - htMix) + (wL * env) * htMix;
-            oR = subR + dryR * transBoost * 0.5f + dryR * (1.0f - htMix) + (wR * env) * htMix;
+            oL = subL + inL * transBoost * 0.5f + inL * (1.0f - htMix) + (wL * env) * htMix;
+            oR = subR + inR * transBoost * 0.5f + inR * (1.0f - htMix) + (wR * env) * htMix;
 
             const double rate = static_cast<double> (htRatio) * std::pow (2.0, static_cast<double> (htPitchOff) / 12.0);
             readPos = std::fmod (readPos + (htDir == 1 ? -rate : rate) + maxBuf, maxBuf);
             samplesInCycle++;
-            writeIdx = (writeIdx + 1) % maxBuf;
+            htWriteIdx = (htWriteIdx + 1) % maxBuf;
         }
-        else if (activeMod == 1) // GRANULAR
+        else
         {
+            // Keep Halftime buffer warm with dry audio to prevent clicks/jumps on toggle ON
+            htRingL[static_cast<size_t> (htWriteIdx)] = oL;
+            htRingR[static_cast<size_t> (htWriteIdx)] = oR;
+            htWriteIdx = (htWriteIdx + 1) % maxBuf;
+            samplesInCycle = 0;
+            readPos = static_cast<double> (htWriteIdx);
+        }
+
+        // 2. GRANULAR (series, dedicated tight ring buffer)
+        if (gOn)
+        {
+            const float inL = oL, inR = oR;
             if (! gFreeze)
             {
-                ringL[static_cast<size_t> (writeIdx)] = dryL;
-                ringR[static_cast<size_t> (writeIdx)] = dryR;
-                writeIdx = (writeIdx + 1) % maxBuf;
+                gRingL[static_cast<size_t> (gWriteIdx)] = inL;
+                gRingR[static_cast<size_t> (gWriteIdx)] = inR;
+                gWriteIdx = (gWriteIdx + 1) % maxBuf;
             }
 
-            const int spawnInt = juce::jmax (256, static_cast<int> (currentSr / juce::jmax (1.0f, gDensity)));
+            const int spawnInt = juce::jmax (128, static_cast<int> (currentSr / juce::jmax (1.0f, gDensity)));
             if (++grainSpawnCounter >= spawnInt)
             {
                 grainSpawnCounter = 0;
@@ -374,8 +422,8 @@ void KraziAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 else if (gShape == 3) win = (ph < 0.04f) ? (ph / 0.04f) : (ph > 0.96f ? (1.0f - ph) / 0.04f : 1.0f);
                 else                  win = 0.5f - 0.5f * std::cos (2.0f * kPi * ph);
 
-                const float sL = readBufLinear (ringL, g.pos) * win;
-                const float sR = readBufLinear (ringR, g.pos) * win;
+                const float sL = readBufLinear (gRingL, g.pos) * win;
+                const float sR = readBufLinear (gRingR, g.pos) * win;
                 sumL += sL * (1.0f - g.pan * gSpread * 0.8f);
                 sumR += sR * (1.0f - (1.0f - g.pan) * gSpread * 0.8f);
 
@@ -384,26 +432,44 @@ void KraziAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 if (++g.age >= g.len) g.active = false;
             }
             const float norm = activeCount > 0 ? (1.0f / std::sqrt (static_cast<float> (activeCount))) : 0.0f;
-            oL = dryL * (1.0f - gMix) + (sumL * norm) * gMix;
-            oR = dryR * (1.0f - gMix) + (sumR * norm) * gMix;
+            oL = inL * (1.0f - gMix) + (sumL * norm) * gMix;
+            oR = inR * (1.0f - gMix) + (sumR * norm) * gMix;
         }
-        else if (activeMod == 2) // SHAPER
+        else
         {
-            const double cyc = shRateMode == 1
-                ? juce::jmax (256.0, currentSr / juce::jmax (0.1f, shHz))
-                : juce::jmax (256.0, (60.0 / bpm) * shRate * currentSr);
-            shPhase = std::fmod (shPhase + 1.0 / cyc, 1.0);
+            gRingL[static_cast<size_t> (gWriteIdx)] = oL;
+            gRingR[static_cast<size_t> (gWriteIdx)] = oR;
+            gWriteIdx = (gWriteIdx + 1) % maxBuf;
+        }
+
+        // 3. SHAPER (series, 0-sample latency, PPQ beat-locked in Sync mode)
+        if (shOn)
+        {
+            const float inL = oL, inR = oR;
+            if (shRateMode == 0 && hasHostPpq)
+            {
+                shPhase = std::fmod (curPpq / juce::jmax (0.125, static_cast<double> (shRate)), 1.0);
+                if (shPhase < 0.0) shPhase += 1.0;
+            }
+            else
+            {
+                const double cyc = shRateMode == 1
+                    ? juce::jmax (256.0, currentSr / juce::jmax (0.1f, shHz))
+                    : juce::jmax (256.0, (60.0 / bpm) * shRate * currentSr);
+                shPhase = std::fmod (shPhase + 1.0 / cyc, 1.0);
+            }
+
             const float raw = evalShaperWave (static_cast<float> (shPhase) + shPhaseOff, shShape);
             const float a = 1.0f - juce::jmin (0.992f, 0.72f + shSmooth * 0.27f);
             shSmoothVal += a * (raw - shSmoothVal);
 
-            float wL = dryL, wR = dryR;
+            float wL = inL, wR = inR;
             if (shTarget == 0)
             {
                 const float g = shBi
                     ? juce::jlimit (0.0f, 1.25f, 1.0f + (shSmoothVal * 2.0f - 1.0f) * shDepth * 0.5f)
                     : 1.0f - shDepth * (1.0f - shSmoothVal);
-                wL = dryL * g; wR = dryR * g;
+                wL = inL * g; wR = inR * g;
             }
             else if (shTarget == 1)
             {
@@ -412,26 +478,29 @@ void KraziAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                     : juce::jlimit (0.0f, 1.0f, 1.0f - shDepth * (1.0f - shSmoothVal));
                 const float fc = 180.0f * std::pow (15000.0f / 180.0f, norm);
                 const float af = 1.0f - std::exp (-2.0f * kPi * juce::jmin (fc, static_cast<float> (currentSr) * 0.42f) / static_cast<float> (currentSr));
-                shLpL += af * (dryL - shLpL);
-                shLpR += af * (dryR - shLpR);
+                shLpL += af * (inL - shLpL);
+                shLpR += af * (inR - shLpR);
                 wL = shLpL; wR = shLpR;
             }
             else
             {
                 const float pan = shBi ? (shSmoothVal * 2.0f - 1.0f) * shDepth : shSmoothVal * shDepth;
-                wL = dryL * juce::jmin (1.0f, 1.0f - pan);
-                wR = dryR * juce::jmin (1.0f, 1.0f + pan);
+                wL = inL * juce::jmin (1.0f, 1.0f - pan);
+                wR = inR * juce::jmin (1.0f, 1.0f + pan);
             }
-            oL = dryL * (1.0f - shMix) + wL * shMix;
-            oR = dryR * (1.0f - shMix) + wR * shMix;
+            oL = inL * (1.0f - shMix) + wL * shMix;
+            oR = inR * (1.0f - shMix) + wR * shMix;
         }
-        else // SIDECHAIN
+
+        // 4. SIDECHAIN (series, 0-sample latency, PPQ beat-locked in Sync mode)
+        if (scOn)
         {
+            const float inL = oL, inR = oR;
             float targetGain = 1.0f;
             if (scTrig == 2) // EXT SC real FL Studio bus
             {
-                const float sL = scL ? scL[i] : dryL;
-                const float sR = scR ? scR[i] : (scL ? scL[i] : dryR);
+                const float sL = scL ? scL[i] : inL;
+                const float sR = scR ? scR[i] : (scL ? scL[i] : inR);
                 const float inp = juce::jmax (std::abs (sL), std::abs (sR));
                 const float atkC = std::exp (-1.0f / juce::jmax (1.0f, (scAtkMs / 1000.0f) * static_cast<float> (currentSr)));
                 const float relC = std::exp (-1.0f / juce::jmax (1.0f, (scRelMs / 1000.0f) * static_cast<float> (currentSr)));
@@ -442,31 +511,39 @@ void KraziAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
             else
             {
-                const double cyc = juce::jmax (256.0, (60.0 / bpm) * scRate * currentSr);
-                scPhase = std::fmod (scPhase + 1.0 / cyc, 1.0);
+                if (hasHostPpq)
+                {
+                    scPhase = std::fmod (curPpq / juce::jmax (0.125, static_cast<double> (scRate)), 1.0);
+                    if (scPhase < 0.0) scPhase += 1.0;
+                }
+                else
+                {
+                    const double cyc = juce::jmax (256.0, (60.0 / bpm) * scRate * currentSr);
+                    scPhase = std::fmod (scPhase + 1.0 / cyc, 1.0);
+                }
                 const float rawDuck = evalSidechainCurve (static_cast<float> (scPhase), scLength, scSmooth, scShape);
                 const float a = 1.0f - juce::jmin (0.992f, 0.72f + scSmooth * 0.27f);
                 scSmoothGain += a * (rawDuck - scSmoothGain);
                 targetGain = 1.0f - scDepth * (1.0f - scSmoothGain);
             }
 
-            float wL = dryL, wR = dryR;
+            float wL = inL, wR = inR;
             if (scBand == 0)
             {
-                wL = dryL * targetGain;
-                wR = dryR * targetGain;
+                wL = inL * targetGain;
+                wR = inR * targetGain;
             }
             else
             {
-                scLpL += scSplitCoef * (dryL - scLpL);
-                scLpR += scSplitCoef * (dryR - scLpR);
-                const float hiL = dryL - scLpL;
-                const float hiR = dryR - scLpR;
+                scLpL += scSplitCoef * (inL - scLpL);
+                scLpR += scSplitCoef * (inR - scLpR);
+                const float hiL = inL - scLpL;
+                const float hiR = inR - scLpR;
                 wL = (scBand == 1) ? (scLpL * targetGain + hiL) : (scLpL + hiL * targetGain);
                 wR = (scBand == 1) ? (scLpR * targetGain + hiR) : (scLpR + hiR * targetGain);
             }
-            oL = dryL * (1.0f - scMix) + wL * scMix;
-            oR = dryR * (1.0f - scMix) + wR * scMix;
+            oL = inL * (1.0f - scMix) + wL * scMix;
+            oR = inR * (1.0f - scMix) + wR * scMix;
         }
 
         // Master gain + transparent soft-clip limiter safety ceiling

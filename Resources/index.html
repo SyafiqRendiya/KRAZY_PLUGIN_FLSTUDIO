@@ -1634,7 +1634,7 @@
   #pluginChassis .card {
     padding: 10px 12px !important;
   }
-  /* Bigger, tighter knobs in TONE & OUTPUT (and matching rows) so text is crisp & everything fits */
+  /* Halftime TONE & OUTPUT: bigger, tighter knobs with properly scaled SVG ring */
   #pluginChassis .knobs-row {
     display: grid !important;
     grid-template-columns: repeat(4, 1fr) !important;
@@ -1646,18 +1646,44 @@
   #pluginChassis .knob-unit {
     gap: 4px !important;
   }
-  #pluginChassis .knob-svg-wrap {
+  #pluginChassis .knobs-row .knob-svg-wrap {
     width: 82px !important;
     height: 82px !important;
   }
-  #pluginChassis .knob-cap {
-    width: 56px !important;
-    height: 56px !important;
+  #pluginChassis .knobs-row .knob-svg-wrap svg {
+    width: 100% !important;
+    height: 100% !important;
   }
-  #pluginChassis .knob-indicator {
+  #pluginChassis .knobs-row .knob-cap {
+    width: 52px !important;
+    height: 52px !important;
+  }
+  #pluginChassis .knobs-row .knob-indicator {
     top: 5px !important;
-    height: 15px !important;
-    transform-origin: 50% 23px !important;
+    height: 14px !important;
+    transform-origin: 50% 21px !important;
+  }
+  /* Granular, Shaper & Sidechain: keep exact matching cap + indicator pivot inside their SVG ring */
+  #pluginChassis .gran-knobs-row .knob-svg-wrap,
+  #pluginChassis .shaper-knobs-row .knob-svg-wrap {
+    width: 68px !important;
+    height: 68px !important;
+  }
+  #pluginChassis .gran-knobs-row .knob-svg-wrap svg,
+  #pluginChassis .shaper-knobs-row .knob-svg-wrap svg {
+    width: 100% !important;
+    height: 100% !important;
+  }
+  #pluginChassis .gran-knobs-row .knob-cap,
+  #pluginChassis .shaper-knobs-row .knob-cap {
+    width: 44px !important;
+    height: 44px !important;
+  }
+  #pluginChassis .gran-knobs-row .knob-indicator,
+  #pluginChassis .shaper-knobs-row .knob-indicator {
+    top: 4px !important;
+    height: 11px !important;
+    transform-origin: 50% 18px !important;
   }
   #pluginChassis .knob-label {
     font-size: 13px !important;
@@ -1701,6 +1727,57 @@
     background: #8EFFA8 !important;
     border: 1.5px solid #2B150A !important;
     box-shadow: 0 0 8px rgba(142, 255, 168, 0.9) !important;
+  }
+
+  /* Independent per-module ON/OFF rack strip (shape + border + dot for colorblind clarity) */
+  .mod-rack-strip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: rgba(255, 246, 223, 0.88);
+    border: 2px solid #2B150A;
+    box-shadow: 0 2px 0 #2B150A;
+  }
+  .rack-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 2px dashed #7A3D1D;
+    background: transparent;
+    color: #5C2C14;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition: transform 0.08s ease;
+    white-space: nowrap;
+  }
+  .rack-btn .r-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 2px solid #5C2C14;
+    background: transparent;
+    display: inline-block;
+  }
+  .rack-btn.is-on {
+    background: #5C2C14;
+    color: #FFF6DF;
+    border: 2px solid #2B150A;
+    box-shadow: 0 1px 0 #2B150A;
+  }
+  .rack-btn.is-on .r-dot {
+    background: #8EFFA8;
+    border-color: #FFF6DF;
+    box-shadow: 0 0 6px rgba(142, 255, 168, 0.9);
+  }
+  .rack-btn:active {
+    transform: translateY(1px);
   }
 </style>
 </head>
@@ -1759,6 +1836,12 @@
             <input type="file" id="audioFileInput" accept="audio/*" hidden />
             <span class="source-tag" id="sourceTag">Internal Keys</span>
             <span class="fl-live-badge" id="flLiveBadge"><span class="fl-live-dot"></span>FL LIVE · HOST SYNC</span>
+            <div class="mod-rack-strip" id="modRackStrip" title="Aktifkan/Matikan modul bersamaan (Series Chain)">
+              <button type="button" class="rack-btn is-on" data-on="htOn"><span class="r-dot"></span>HT</button>
+              <button type="button" class="rack-btn" data-on="gOn"><span class="r-dot"></span>GR</button>
+              <button type="button" class="rack-btn" data-on="shOn"><span class="r-dot"></span>SH</button>
+              <button type="button" class="rack-btn" data-on="scOn"><span class="r-dot"></span>SC</button>
+            </div>
           </div>
 
           <div class="right-utils">
@@ -2853,6 +2936,10 @@
   function syncAllNativeParams() {
     if (!IS_NATIVE_VST) return;
     emitNativeParam('activeMod',   MOD_MAP[state.activeMod] ?? 0);
+    emitNativeParam('htOn',        state.htOn ? 1 : 0);
+    emitNativeParam('gOn',         state.gOn  ? 1 : 0);
+    emitNativeParam('shOn',        state.shOn ? 1 : 0);
+    emitNativeParam('scOn',        state.scOn ? 1 : 0);
     emitNativeParam('bypass',      state.bypassed ? 1 : 0);
     emitNativeParam('outputDb',    state.outputDb);
     // Halftime
@@ -2905,6 +2992,22 @@
     emitNativeParam('scReleaseMs', state.scReleaseMs);
     emitNativeParam('scThreshDb',  state.scThreshDb);
   }
+
+
+  // Independent per-module ON/OFF state (all 4 can run simultaneously!)
+  state.htOn = true;
+  state.gOn  = false;
+  state.shOn = false;
+  state.scOn = false;
+
+  document.querySelectorAll('#modRackStrip .rack-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.on;
+      state[k] = !state[k];
+      btn.classList.toggle('is-on', state[k]);
+      emitNativeParam(k, state[k] ? 1 : 0);
+    });
+  });
 
   if (IS_NATIVE_VST) {
     document.body.classList.add('is-native-vst');
